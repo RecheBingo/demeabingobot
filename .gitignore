@@ -1,0 +1,9 @@
+.env
+players.db
+__pycache__/
+*.pyc
+.env*
+import*
+telegram*
+bot.pyfrom*
+bot.py̶*
