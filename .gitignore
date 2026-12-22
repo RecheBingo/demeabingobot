@@ -7,3 +7,8 @@ import*
 telegram*
 bot.pyfrom*
 bot.py̶*
+*.db
+*.db-*
+*.backup
+bot_before_*.py
+players_before_*.db
