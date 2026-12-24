@@ -2,12 +2,14 @@ import os
 import sqlite3
 import random
 import asyncio
+from aiohttp import web
 import json
 from dotenv import load_dotenv
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, ConversationHandler, ContextTypes, filters
 
 load_dotenv()
+from webapp_api import create_api_app
 TOKEN = os.getenv("BOT_TOKEN")
 
 db = sqlite3.connect("players.db", check_same_thread=False)
@@ -20,6 +22,7 @@ NAME, PHONE = range(2)
 CARD_NUMBER = 2
 DEPOSIT_AMOUNT, DEPOSIT_METHOD, DEPOSIT_PROOF = range(3, 6)
 WITHDRAW_AMOUNT, WITHDRAW_METHOD, WITHDRAW_ACCOUNT = range(6, 9)
+SUPPORT_MESSAGE = 9
 
 db.execute("""CREATE TABLE IF NOT EXISTS cards (
     card_number INTEGER PRIMARY KEY,
@@ -42,7 +45,8 @@ def menu():
         [InlineKeyboardButton("👤 ፕሮፋይል", callback_data="profile")],
         [InlineKeyboardButton("💰 የኪስ ቦርሳ (Wallet)", callback_data="wallet")],
         [InlineKeyboardButton("📥 ገንዘብ አስገባ (Deposit)", callback_data="demo_deposit")],
-        [InlineKeyboardButton("📤 ገንዘብ አውጣ (Withdraw)", callback_data="withdraw_start")]
+        [InlineKeyboardButton("📤 ገንዘብ አውጣ (Withdraw)", callback_data="withdraw_start")],
+        [InlineKeyboardButton("📞 Contact Support", callback_data="contact_support")]
     ])
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -80,6 +84,7 @@ async def demo_deposit(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "👤 የመለያ ስም: Demeke Neguse Mebera\\n"
         "📱 Telebirr: 0931449126\\n"
         "🏦 CBE Account: 1000244697791\\n"
+        "🏛️ Bank Account: 1000244697791\\n"
         "📞 CBE Phone: 0924559663\\n\\n"
         "⚠️ ከ50 ብር በላይ ያስገቡ።\\n"
         "ክፍያውን ካደረጉ በኋላ የሚያስገቡትን ብር መጠን ይጻፉ።"
@@ -99,7 +104,8 @@ async def receive_deposit_amount(update: Update, context: ContextTypes.DEFAULT_T
     context.user_data["deposit_amount"] = amount
     keyboard = InlineKeyboardMarkup([
         [InlineKeyboardButton("📱 Telebirr", callback_data="deposit_telebirr")],
-        [InlineKeyboardButton("🏦 CBE", callback_data="deposit_cbe")]
+        [InlineKeyboardButton("🏦 CBE", callback_data="deposit_cbe")],
+        [InlineKeyboardButton("🏛️ Bank", callback_data="deposit_bank")]
     ])
     await update.message.reply_text("የትኛውን የክፍያ ዘዴ ተጠቅመዋል?", reply_markup=keyboard)
     return DEPOSIT_METHOD
@@ -228,7 +234,8 @@ async def receive_withdraw_amount(update: Update, context: ContextTypes.DEFAULT_
     context.user_data["withdraw_amount"] = amount
     keyboard = InlineKeyboardMarkup([
         [InlineKeyboardButton("📱 Telebirr", callback_data="withdraw_telebirr")],
-        [InlineKeyboardButton("🏦 CBE", callback_data="withdraw_cbe")]
+        [InlineKeyboardButton("🏦 CBE", callback_data="withdraw_cbe")],
+        [InlineKeyboardButton("🏛️ Bank", callback_data="withdraw_bank")]
     ])
     await update.message.reply_text("የገንዘብ መቀበያ ዘዴ ይምረጡ፦", reply_markup=keyboard)
     return WITHDRAW_METHOD
@@ -240,7 +247,7 @@ async def choose_withdraw_method(update: Update, context: ContextTypes.DEFAULT_T
     method = query.data.replace("withdraw_", "")
     context.user_data["withdraw_method"] = method
     await query.message.reply_text(
-        "📱 ገንዘቡን የሚቀበሉበትን የTelebirr ስልክ ወይም CBE አካውንት ቁጥር ያስገቡ፦"
+        "📱 የTelebirr ስልክ ወይም የCBE/Bank አካውንት ቁጥር ያስገቡ፦"
     )
     return WITHDRAW_ACCOUNT
 
@@ -524,6 +531,50 @@ async def choose_card(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
     return ConversationHandler.END
 
+async def contact_support(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    await query.message.reply_text("📞 ለSupport የሚልኩትን መልዕክት እዚህ ይጻፉ።\nለመሰረዝ /cancel ይጫኑ።")
+    return SUPPORT_MESSAGE
+
+
+async def receive_support_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    admin_id = int(os.getenv("ADMIN_ID", "0"))
+    user = update.effective_user
+    message = update.message.text
+    if not admin_id:
+        await update.message.reply_text("❌ Support አልተዘጋጀም።")
+        return ConversationHandler.END
+    await context.bot.send_message(
+        chat_id=admin_id,
+        text=f"📩 አዲስ Support መልዕክት!\\n👤 {user.full_name}\\n🆔 {user.id}\\n\\n{message}"
+    )
+    await update.message.reply_text("✅ መልዕክትዎ ለAdmin ተልኳል።", reply_markup=menu())
+    return ConversationHandler.END
+
+
+async def support_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    admin_id = int(os.getenv("ADMIN_ID", "0"))
+    if update.effective_user.id != admin_id:
+        await update.message.reply_text("❌ Admin ብቻ ነው።")
+        return
+    if len(context.args) < 2:
+        await update.message.reply_text(
+            "አጠቃቀም:\n/reply USER_ID መልዕክት"
+        )
+        return
+    try:
+        user_id = int(context.args[0])
+        message = " ".join(context.args[1:])
+        await context.bot.send_message(
+            chat_id=user_id,
+            text=f"📩 ከDemea Bingo Support:\n\n{message}"
+        )
+        await update.message.reply_text("✅ መልስዎ ተልኳል።")
+    except Exception as e:
+        await update.message.reply_text(f"❌ መላክ አልተቻለም: {e}")
+
+
 async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("ምዝገባው ተሰርዟል።", reply_markup=menu())
     return ConversationHandler.END
@@ -726,10 +777,43 @@ async def admin_players(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
     await query.message.reply_text(message)
 
+
+
+api_runner = None
+
+async def start_api_server(application):
+    global api_runner
+
+    host = os.getenv("API_HOST", "0.0.0.0")
+    port = int(os.getenv("PORT", os.getenv("API_PORT", "8080")))
+
+    api_runner = web.AppRunner(create_api_app(application.bot))
+    await api_runner.setup()
+
+    site = web.TCPSite(api_runner, host, port)
+    await site.start()
+
+    print(f"Reche Bingo API is running on {host}:{port}")
+
+async def stop_api_server(application):
+    global api_runner
+
+    if api_runner is not None:
+        await api_runner.cleanup()
+        api_runner = None
+        print("Reche Bingo API stopped.")
+
+
 def main():
     if not TOKEN:
         raise ValueError("BOT_TOKEN በ .env ውስጥ አልተገኘም!")
-    app = Application.builder().token(TOKEN).build()
+    app = (
+        Application.builder()
+        .token(TOKEN)
+        .post_init(start_api_server)
+        .post_shutdown(stop_api_server)
+        .build()
+    )
     registration = ConversationHandler(
         entry_points=[CallbackQueryHandler(register, pattern="^register$")],
         states={
@@ -741,9 +825,21 @@ def main():
     )
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("admin", admin))
+    app.add_handler(CommandHandler("reply", support_reply))
     app.add_handler(CallbackQueryHandler(admin_players, pattern="^admin_players$"))
     app.add_handler(CallbackQueryHandler(start_game, pattern="^start_game$"))
     app.add_handler(CallbackQueryHandler(draw_number, pattern="^draw_number$"))
+    support_flow = ConversationHandler(
+        entry_points=[CallbackQueryHandler(contact_support, pattern="^contact_support$")],
+        states={
+            SUPPORT_MESSAGE: [
+                MessageHandler(filters.TEXT & ~filters.COMMAND, receive_support_message)
+            ]
+        },
+        fallbacks=[CommandHandler("cancel", cancel)]
+    )
+    app.add_handler(support_flow)
+
     app.add_handler(registration)
     app.add_handler(CallbackQueryHandler(profile, pattern="^profile$"))
     app.add_handler(CallbackQueryHandler(wallet, pattern="^wallet$"))
@@ -754,7 +850,7 @@ def main():
                 MessageHandler(filters.TEXT & ~filters.COMMAND, receive_deposit_amount)
             ],
             DEPOSIT_METHOD: [
-                CallbackQueryHandler(choose_deposit_method, pattern="^deposit_(telebirr|cbe)$")
+                CallbackQueryHandler(choose_deposit_method, pattern="^deposit_(telebirr|cbe|bank)$")
             ],
             DEPOSIT_PROOF: [
                 MessageHandler(filters.PHOTO, receive_deposit_proof)
@@ -773,7 +869,7 @@ def main():
                 MessageHandler(filters.TEXT & ~filters.COMMAND, receive_withdraw_amount)
             ],
             WITHDRAW_METHOD: [
-                CallbackQueryHandler(choose_withdraw_method, pattern="^withdraw_(telebirr|cbe)$")
+                CallbackQueryHandler(choose_withdraw_method, pattern="^withdraw_(telebirr|cbe|bank)$")
             ],
             WITHDRAW_ACCOUNT: [
                 MessageHandler(filters.TEXT & ~filters.COMMAND, receive_withdraw_account)
