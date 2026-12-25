@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 import sqlite3
 import random
 import asyncio
@@ -12,7 +13,9 @@ load_dotenv()
 from webapp_api import create_api_app
 TOKEN = os.getenv("BOT_TOKEN")
 
-db = sqlite3.connect("players.db", check_same_thread=False)
+DB_PATH = Path(os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parent / "players.db")))
+DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+db = sqlite3.connect(str(DB_PATH), check_same_thread=False)
 db.execute("CREATE TABLE IF NOT EXISTS players (user_id INTEGER PRIMARY KEY, name TEXT, phone TEXT)")
 db.commit()
 

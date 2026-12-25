@@ -10,7 +10,7 @@ from webapp_auth import verify_telegram_init_data
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
-DB_PATH = BASE_DIR / "players.db"
+DB_PATH = Path(os.getenv("DATABASE_PATH", str(BASE_DIR / "players.db")))
 WEBAPP_ORIGIN = os.getenv("WEBAPP_ORIGIN", "")
 
 def get_db():
